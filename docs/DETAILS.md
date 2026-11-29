@@ -556,6 +556,7 @@ applies at the next start. Network, key, MCP and program keys are not editable t
 | `engine_silence_s` | `300` | Ends the engine after this many seconds without a line during a request (`0` = wait forever). While a prompt is read, each chunk may take three times the previous one's time. |
 | `parallel` | `1` | Up to N requests decoded together in batch slots ([BATCHING.md](BATCHING.md)). |
 | `api_monitor` | off | Records requests for `/api-monitor`. |
+| `request_log` | none | Appends one JSON line per request to a file: who, which path, which status. See [Request audit trail](#request-audit-trail). |
 | `lazy_load` | off | Start without loading the model. |
 | `slot_save_path` | none | Enables session files. |
 | `host`, `api_key`, `api_keys`, `cors_origins`, `trusted_origins`, `allowed_hosts` | local only | See [Network access](#network-access). |
@@ -1013,6 +1014,26 @@ controls, active and queued requests, request bodies, output, separate reasoning
 first-token and decode timings. `GET /api/requests` returns summaries and `GET /api/requests?id=<id>` one request. The
 monitor keeps the newest 100 requests in memory until restart, 262,144 characters per field, with visible truncation flags.
 Headers are not recorded. Treat the history as sensitive when Strata is reachable from a network, and set an API key.
+
+---
+
+### Request audit trail
+
+The monitor answers "what is this server doing now". When something went wrong you want the other question answered: who
+used this server, when, and what did it answer. That trail is a file, so it survives a restart, and it holds no prompt,
+no answer, no request body and no key - only the shape of the traffic. Turn it on with `"request_log": "<path>"` in the run
+config, `--request-log <path>`, or `STRATA_REQUEST_LOG` in the environment; off by default. A relative path in the config is
+taken from the config's `cwd`. A file that cannot be opened stops the start rather than serving blind.
+
+Each finished request is one JSON line: `t` (epoch seconds), `ip`, `method`, `path`, `status`, `cred` (`key` when a
+credential was presented, `none` when it was not - never the key itself), `req_bytes`, `ms`, and `ua` (the user agent, cut
+at 200 characters). A request that carried a query string records its length as `query_len` and drops the string: a token
+can ride in a URL, and a log file is readable by everyone who can read the folder. Refused requests are written too, which
+is the point - the 401s and the refused `Host` are the lines worth reading. `start` and `stop` lines mark the server's own
+lifetime. Lines are appended under a lock and flushed as they are written, so two servers sharing a file cannot overwrite
+each other's lines and a request that ended badly still left its mark.
+
+Tests: `serve/test_request_audit.py`.
 
 ---
 

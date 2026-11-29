@@ -324,6 +324,7 @@ from serve.frontend import (CALL_END, CALL_START, FUNC_END, FUNC_START, THINK_EN
                             parser_for_template, anthropic_to_messages, anthropic_tools,
                             forced_call, images_of, literal_tags, mark_think_literals, openai_to_messages, require_messages,
                             tool_choice_of, unmark_think_literals)
+from serve.auditlog import AuditLog, open_log as open_audit_log, split_path as audit_split_path  # noqa: E402
 from serve.mcp import McpCancelled, hub_from_config, resolve_image_results  # noqa: E402
 from serve import appendlog  # noqa: E402
 from serve import runconfig  # noqa: E402
@@ -4411,6 +4412,10 @@ class Service:
         # so it is off unless the config's "api_monitor" (or --api-monitor) turns it on
         self.api_monitor = False
         self.api_requests = collections.deque(maxlen=100)  # bounded I/O in memory; no headers or API keys
+        # An on-disk audit trail of who used this server (the config's "request_log", --request-log, or
+        # $STRATA_REQUEST_LOG): one JSON line per finished request, None = off.  Unlike the monitor above it keeps no
+        # prompt, answer or key - only address, method, path, status, sizes and the user agent (serve/auditlog.py).
+        self.audit_log: AuditLog | None = None
         self.request_trace = threading.local()
         self.history = collections.deque(maxlen=500)    # the last finished requests, newest last (GET /metrics)
         # since the server started (the Monitor's totals, issue #35)
@@ -7268,11 +7273,16 @@ def make_handler(svc: Service):
 
         def handle_one_request(self):
             self.answer_started = False
+            self.audit_seen = False                     # parse_request sets it: a request line really arrived
+            self.audit_status = None                    # the status this request answers with (send_response sets it)
+            started = time.monotonic()
             super().handle_one_request()
             self._drain_body()
+            self._audit(started)
 
         def send_response(self, code, message=None):
             self.answer_started = True                 # a malformed-request answer can only replace one not yet begun
+            self.audit_status = code                   # what the audit trail records as this request's answer
             super().send_response(code, message)
 
         def _chunked(self) -> bool:
@@ -7380,6 +7390,7 @@ def make_handler(svc: Service):
             proxies that pass their own name on keep working."""
             if not super().parse_request():
                 return False
+            self.audit_seen = True                          # a request line was parsed: _audit writes a line for it
             host = self.headers.get("Host")
             if svc.api_key or host_allowed(host, svc.host_names, "*" in svc.allowed_hosts):
                 return True
@@ -7416,6 +7427,27 @@ def make_handler(svc: Service):
                 self._json(415, {"error": {"message": "send application/json"}})
                 return True
             return False
+
+        def _audit(self, started: float) -> None:
+            """One JSON line per finished request when the config names a "request_log": who asked, for which path,
+            and what the server answered with - the trail an owner reads after the fact to see what drove the model.
+            What it deliberately does not keep: the query string (a caller can carry a token in it, and the log is a
+            plain file anyone who can read the folder can read), any body, and any key - only whether a credential was
+            presented.  A refused request is written too, which is the point: 401/403 lines are the interesting ones."""
+            log = svc.audit_log
+            if log is None or not getattr(self, "audit_seen", False):
+                return
+            path, query_len = audit_split_path(self.path or "")
+            try:                                            # Content-Length, or None for a chunked/absent body
+                size = int(self.headers.get("Content-Length") or "")
+            except ValueError:
+                size = None
+            presented = (self.headers.get("Authorization") or self.headers.get("X-Api-Key")
+                         or self.headers.get("x-api-key") or "")
+            log.record(ip=(self.client_address or ("",))[0], method=self.command or "", path=path,
+                       status=self.audit_status, query_len=query_len, request_bytes=size,
+                       credential="key" if presented else "none",
+                       user_agent=self.headers.get("User-Agent") or "", seconds=time.monotonic() - started)
 
         def end_headers(self):
             # HTTP/1.0 without keep-alive: the server closes the connection after every response.  Say so, or a
@@ -9472,6 +9504,10 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     ap.add_argument("--api-monitor", action="store_true",
                     help="the API request monitor at /api-monitor: keeps the last 100 requests' prompts and answers in "
                          "memory (also \"api_monitor\": true in the config; off by default)")
+    ap.add_argument("--request-log", metavar="PATH", default=None,
+                    help="append one JSON line per request to PATH: address, method, path, status, sizes, user agent - "
+                         "never a prompt, an answer or a key, and it survives a restart (also \"request_log\" in the "
+                         "config or $STRATA_REQUEST_LOG; off by default)")
     ap.add_argument("--strict-model", action="store_true",
                     help="reject requests whose 'model' is not the loaded model or an alias "
                          "(also \"strict_model\": true in the config or $STRATA_STRICT_MODEL=1)")
@@ -9883,6 +9919,19 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         print("[strata] API request monitor on (/api-monitor): the last 100 requests' prompts and answers are kept in "
               "memory" + ("" if svc.api_key else "; anyone who can reach this server can read them (no API key)"),
               flush=True)
+    # The audit trail (serve/auditlog.py): who used this server, on disk, without the prompts.  A file that cannot be
+    # opened stops the start - an owner who asked for a trail and does not get one would not know they are blind.
+    audit_path = a.request_log or os.environ.get("STRATA_REQUEST_LOG") or cfg.get("request_log")
+    if audit_path and not a.request_log and not os.path.isabs(str(audit_path)) and cfg.get("cwd"):
+        audit_path = os.path.join(cfg["cwd"], str(audit_path))   # a config path is relative to the config's cwd
+    if audit_path:
+        try:
+            svc.audit_log = open_audit_log(str(audit_path))
+        except OSError as e:
+            raise SystemExit(f"[strata] request_log {str(audit_path)!r}: {e}")
+        svc.audit_log.note("start", f"model {svc.model}")
+        print(f"[strata] request audit log on: {svc.audit_log.path} (one JSON line per request: address, path, status; "
+              "no prompts, no answers, no keys)", flush=True)
     if svc.cors_origins:
         print(f"[strata] CORS on /v1/* for {', '.join(svc.cors_origins)}"
               + ("" if svc.api_key or "*" not in svc.cors_origins else
@@ -10085,6 +10134,9 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         finally:
             if ready_path is not None:
                 ready_file.remove_if_owned(ready_path, svc.instance_id)
+            if svc.audit_log is not None:                 # the trail's last line: this server stopped, what it drained
+                svc.audit_log.note("stop", f"drained={drained} cancelled={cancelled}")
+                svc.audit_log.close()
             finished.set()
         if interrupted:
             print("[strata] stopped", flush=True)
