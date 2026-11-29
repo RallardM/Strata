@@ -32,6 +32,8 @@ if WINDOWS:
         wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
     _advapi.GetSecurityDescriptorDacl.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL),
                                                   ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.BOOL)]
+    _advapi.GetSecurityDescriptorSacl.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL),
+                                                  ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.BOOL)]
     _advapi.SetNamedSecurityInfoW.argtypes = [wintypes.LPWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p,
                                               ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
     _advapi.SetNamedSecurityInfoW.restype = wintypes.DWORD
@@ -143,6 +145,86 @@ def restrict_to_current_user(path: str | os.PathLike, *, directory: bool | None 
             raise _winerr(f"SetNamedSecurityInfoW {path}", code)
     finally:
         _kernel.LocalFree(descriptor)
+
+
+# A label ACE restricts processes *below* the integrity level its SID names, so the level to name is
+# Medium: that shuts out Low and Untrusted without touching Strata's own Medium-or-above processes.
+# Naming Low would restrict nothing, because nothing sits below it.
+_DENY_BELOW_MEDIUM_SID = "S-1-16-8192"
+_LABEL_SECURITY_INFORMATION = 0x10
+
+
+def deny_low_integrity(path: str | os.PathLike, *, directory: bool | None = None) -> None:
+    """Deny a **low-integrity** process read, write and execute access to ``path`` (Windows only).
+
+    ``restrict_to_current_user`` answers *which accounts* may open the file. It says nothing about a
+    process running as the current user at low integrity - a sandboxed helper, or a confined agent
+    child - which opens it happily through the user's own grant. Windows weighs integrity before the
+    DACL: a mandatory label carrying NO_READ_UP, NO_WRITE_UP and NO_EXECUTE_UP on the **Medium**
+    level refuses those accesses for every process below Medium, on the file and (for a directory) on
+    what is created inside it later. ``icacls`` shows the result as
+    ``Mandatory Label\\Medium Mandatory Level:(NR,NW,NX)``.
+    Strata itself - the launcher, Control, the server, the engine - runs at Medium integrity or above
+    and is unaffected. Nothing to do on POSIX, where there is no integrity level.
+    """
+    path = os.fspath(path)
+    if not WINDOWS:
+        return
+    if directory is None:
+        directory = os.path.isdir(path)
+    flags = "OICI" if directory else ""
+    sddl = f"S:(ML;{flags};NWNRNX;;;{_DENY_BELOW_MEDIUM_SID})"
+    descriptor = ctypes.c_void_p()
+    if not _advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl, _SDDL_REVISION_1, ctypes.byref(descriptor), None):
+        raise _winerr("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+    try:
+        # The label is an ACL, not a security descriptor: SetNamedSecurityInfoW wants the ACL pointer
+        # that lives inside the descriptor, passed in the Sacl slot, with only LABEL_SECURITY_INFORMATION.
+        present, defaulted, label = wintypes.BOOL(), wintypes.BOOL(), ctypes.c_void_p()
+        if not _advapi.GetSecurityDescriptorSacl(descriptor, ctypes.byref(present), ctypes.byref(label),
+                                                 ctypes.byref(defaulted)) or not present.value:
+            raise _winerr("GetSecurityDescriptorSacl")
+        code = _advapi.SetNamedSecurityInfoW(path, _SE_FILE_OBJECT, _LABEL_SECURITY_INFORMATION,
+                                             None, None, None, label)
+        if code:
+            raise _winerr(f"SetNamedSecurityInfoW {path}", code)
+    finally:
+        _kernel.LocalFree(descriptor)
+
+
+def label_sddl(path: str | os.PathLike) -> str:
+    """The mandatory-integrity label of ``path`` as SDDL, e.g. ``S:(ML;;NWNRNX;;;S-1-16-8192)``."""
+    if not WINDOWS:
+        raise OSError("mandatory labels exist on Windows only")
+    descriptor = ctypes.c_void_p()
+    code = _advapi.GetNamedSecurityInfoW(os.fspath(path), _SE_FILE_OBJECT, _LABEL_SECURITY_INFORMATION,
+                                         None, None, None, None, ctypes.byref(descriptor))
+    if code:
+        raise _winerr(f"GetNamedSecurityInfoW {path}", code)
+    try:
+        text = wintypes.LPWSTR()
+        if not _advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor, _SDDL_REVISION_1, _LABEL_SECURITY_INFORMATION, ctypes.byref(text), None):
+            raise _winerr("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+        try:
+            return text.value
+        finally:
+            _kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+    finally:
+        _kernel.LocalFree(descriptor)
+
+
+def low_integrity_denied(path: str | os.PathLike) -> bool:
+    """True when ``path`` carries a label that denies a low-integrity process read access."""
+    if not WINDOWS:
+        return False
+    try:
+        sddl = label_sddl(path)
+    except OSError:
+        return False
+    # Windows renders the Medium label's SID as the alias "ME" when it prints SDDL back.
+    return "NR" in sddl and ("ME" in sddl or _DENY_BELOW_MEDIUM_SID in sddl)
 
 
 def dacl_sddl(path: str | os.PathLike) -> str:

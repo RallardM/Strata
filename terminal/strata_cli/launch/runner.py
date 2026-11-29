@@ -845,6 +845,9 @@ def write_private(path: Path, data: dict) -> None:
         try:
             from strata_control import private_files
             private_files.restrict_to_current_user(path, directory=False)
+            # The key lives in this file. A confined agent child runs as the same user, so the DACL
+            # alone does not shut it out; the integrity label does, and leaves Strata itself alone.
+            private_files.deny_low_integrity(path)
         except Exception:                                    # noqa: BLE001
             pass
 

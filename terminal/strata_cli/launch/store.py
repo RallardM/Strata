@@ -57,6 +57,7 @@ def _private_write(path: Path, payload: bytes) -> None:
         try:
             from strata_control import private_files
             private_files.restrict_to_current_user(path, directory=False)
+            private_files.deny_low_integrity(path)      # a preset holds the API key: keep it from a low-integrity child
         except Exception:                                    # noqa: BLE001 - a file the user can read is still theirs
             pass
 

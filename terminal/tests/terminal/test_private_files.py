@@ -234,3 +234,47 @@ finally:
             profiles.load("app-1")
         except profiles.ProfileError as exc:
             self.assertNotIn("PermissionError", str(exc))     # any other complaint is the sample's shape, not access
+
+
+@unittest.skipUnless(pf.WINDOWS, "integrity labels exist on Windows only")
+class LowIntegrityLabelTests(unittest.TestCase):
+    """The label that shuts out a low-integrity child from a file the user's own DACL already opens."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_a_labeled_file_still_reads_for_us_and_says_it_is_denied_below_medium(self):
+        path = self.root / "launch.json"
+        path.write_text('{"api_key": "sk-strata-not-a-real-key"}')
+        self.assertFalse(pf.low_integrity_denied(path))
+        pf.deny_low_integrity(path)
+        self.assertTrue(pf.low_integrity_denied(path))
+        self.assertEqual(path.read_text(), '{"api_key": "sk-strata-not-a-real-key"}')
+
+    def test_the_label_sits_alongside_the_one_user_dacl(self):
+        path = self.root / "preset.json"
+        path.write_text("{}")
+        pf.restrict_to_current_user(path)
+        pf.deny_low_integrity(path)
+        self.assertTrue(pf.is_private(path))
+        self.assertTrue(pf.low_integrity_denied(path))
+
+    def test_a_labeled_folder_labels_what_is_created_inside_it_later(self):
+        folder = self.root / "profiles"
+        folder.mkdir()
+        pf.deny_low_integrity(folder)
+        child = folder / "launch-1.json"
+        child.write_text("{}")
+        self.assertTrue(pf.low_integrity_denied(child))
+
+    def test_the_label_names_medium_because_that_is_the_level_it_refuses_below(self):
+        # Naming Low would refuse nothing: the ACE restricts processes *below* the level it names.
+        path = self.root / "cfg.json"
+        path.write_text("{}")
+        pf.deny_low_integrity(path)
+        sddl = pf.label_sddl(path)
+        self.assertIn("NWNRNX", sddl)
+        self.assertTrue("ME" in sddl or pf._DENY_BELOW_MEDIUM_SID in sddl)
+        self.assertNotIn("LW)", sddl)
