@@ -37,10 +37,12 @@ class TierParts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d) / F.FAMILY
             folder.mkdir()
-            files = M.expected_files(setup, FAMILY, "Compact", Path(d), True, names=names)
-            job = {"files": files, "total_gb": sum(F.size_of(n) for n in names) / 1e9, "folder": str(folder)}
-            prog = M.files_progress({"download": {"file": names[1], "done_gb": 1.0, "total_gb": 21.8}}, dict(job), files)
-            self.assertGreater(prog["download"]["total_gb"], 30)
+            expected = M.expected_files(setup, FAMILY, "Compact", Path(d), True, names=names)
+            # Keep the proportions of the real files without allocating tens of GB on Windows.
+            files = [dict(part, bytes=part["bytes"] // 1000) for part in expected]
+            job = {"files": files, "total_gb": sum(f["bytes"] for f in files) / 1e9, "folder": str(folder)}
+            prog = M.files_progress({"download": {"file": names[1], "done_gb": 0.001, "total_gb": 0.0218}}, dict(job), files)
+            self.assertAlmostEqual(prog["download"]["total_gb"], job["total_gb"], places=3)
             self.assertEqual(prog["download"]["done_gb"], 0.0)
             # a whole first file, the rest waiting: the figure is the share of the TOTAL and never 100
             first = files[0]
@@ -49,7 +51,8 @@ class TierParts(unittest.TestCase):
             prog = M.files_progress({}, dict(job), files)
             self.assertLess(prog["download"]["percent"], 100)
             self.assertLessEqual(prog["download"]["done_gb"], prog["download"]["total_gb"])
-            self.assertGreater(prog["download"]["total_gb"] - prog["download"]["done_gb"], 20)        # the PLE table (21.8 GB) is still to come
+            self.assertAlmostEqual(prog["download"]["done_gb"], first["bytes"] / 1e9, places=3)
+            self.assertGreater(prog["download"]["remaining_gb"], 0.020)
             for f in files:                                                                  # every file whole
                 with open(f["path"], "wb") as fh:
                     fh.truncate(f["bytes"])
