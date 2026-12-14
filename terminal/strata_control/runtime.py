@@ -1256,9 +1256,12 @@ class Host:
         except (ValueError, IndexError, TypeError):
             return False
         end = time.monotonic() + wait
+        # Windows loopback can take about two seconds to report a refused connection.
+        # A shorter probe times out first and looks like a listener with a full backlog.
+        probe_timeout = 3.0 if WINDOWS else 1.0
         while True:
             try:
-                with socket.create_connection((host, port), timeout=1.0):
+                with socket.create_connection((host, port), timeout=min(probe_timeout, max(0.001, end - time.monotonic()))):
                     pass
             except TimeoutError:                             # something holds the port but does not answer (a full backlog): it is not let go
                 pass
