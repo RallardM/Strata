@@ -261,6 +261,30 @@ class LowIntegrityLabelTests(unittest.TestCase):
         self.assertTrue(pf.is_private(path))
         self.assertTrue(pf.low_integrity_denied(path))
 
+    def test_launch_writers_protect_empty_files_and_keep_the_label_on_replace(self):
+        from strata_cli.launch import runner, store
+
+        data = {"api_key": "not-a-real-key"}
+        set_label = pf.deny_low_integrity
+        for name, write, payload in (("config", runner.write_private, data),
+                                     ("preset", store._private_write, json.dumps(data).encode("utf-8"))):
+            with self.subTest(writer=name):
+                path = self.root / f"{name}.json"
+                path.write_text("{}")
+                sizes = []
+
+                def record_label(source):
+                    sizes.append(Path(source).stat().st_size)
+                    set_label(source)
+
+                with mock.patch.object(pf, "deny_low_integrity", side_effect=record_label):
+                    write(path, payload)
+
+                self.assertEqual(sizes, [0])
+                self.assertTrue(pf.is_private(path))
+                self.assertTrue(pf.low_integrity_denied(path))
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), data)
+
     def test_a_labeled_folder_labels_what_is_created_inside_it_later(self):
         folder = self.root / "profiles"
         folder.mkdir()

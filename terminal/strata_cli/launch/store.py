@@ -42,6 +42,14 @@ def _private_write(path: Path, payload: bytes) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".launch-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as fh:
+            if os.name == "nt":
+                try:
+                    from strata_control import private_files
+                    private_files.restrict_to_current_user(tmp, directory=False)
+                    # A preset can hold the API key, so label the empty file before writing it.
+                    private_files.deny_low_integrity(tmp)
+                except Exception:                                    # noqa: BLE001
+                    pass
             fh.write(payload)
             fh.flush()
             os.fsync(fh.fileno())
@@ -53,13 +61,6 @@ def _private_write(path: Path, payload: bytes) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    if os.name == "nt":
-        try:
-            from strata_control import private_files
-            private_files.restrict_to_current_user(path, directory=False)
-            private_files.deny_low_integrity(path)      # a preset holds the API key: keep it from a low-integrity child
-        except Exception:                                    # noqa: BLE001 - a file the user can read is still theirs
-            pass
 
 
 def now_text() -> str:

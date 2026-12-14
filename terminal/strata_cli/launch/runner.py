@@ -1035,6 +1035,14 @@ def write_private(path: Path, data: dict) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".launch-cfg-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as fh:
+            if WINDOWS:
+                try:
+                    from strata_control import private_files
+                    private_files.restrict_to_current_user(tmp, directory=False)
+                    # Protect the key before writing it. The same-directory rename keeps the label.
+                    private_files.deny_low_integrity(tmp)
+                except Exception:                                    # noqa: BLE001
+                    pass
             fh.write((json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
         try:
             os.chmod(tmp, 0o600)
@@ -1044,15 +1052,6 @@ def write_private(path: Path, data: dict) -> None:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    if WINDOWS:
-        try:
-            from strata_control import private_files
-            private_files.restrict_to_current_user(path, directory=False)
-            # The key lives in this file. A confined agent child runs as the same user, so the DACL
-            # alone does not shut it out; the integrity label does, and leaves Strata itself alone.
-            private_files.deny_low_integrity(path)
-        except Exception:                                    # noqa: BLE001
-            pass
 
 
 def refuse_other_models_launch(previous: dict | None, cfg: dict, path: Path) -> None:
