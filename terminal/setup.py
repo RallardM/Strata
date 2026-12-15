@@ -15400,7 +15400,7 @@ def main() -> int:
     _ink_ask = _ink_ask or _q4_ask                    # Qwen4-35B-A3B goes on below like Inkling-2-Mini (its own Mac path, mac_qwen4_setup)
     # Saving the shared source preference is independent of the engine. Let argparse validate it even on a Mac.
     _set_source = any(arg == "--set-source" or arg.startswith("--set-source=") for arg in sys.argv[1:])
-    if sys.platform == "darwin" and not CONTROL and not _hy4_ask and not _ink_ask and not _ling_ask and not _set_source:
+    if sys.platform == "darwin" and not CONTROL and not _set_source and not _hy4_ask and not _ink_ask and not _ling_ask:
         return mac_setup(sys.argv[1:])                 # (after the retired names above, so a Mac gets the same sentence and exit 2, M1 11-16)
     if (_peek("--family") and _peek("--family") not in {**FAMILIES, **OWN_PATH_FAMILIES, **HY4_FAMILIES, **INKLING_FAMILIES, **LING32_FAMILIES, **QWEN4_FAMILIES}) \
             or (_peek("--model") and not _peek("--family") and model_alias(_peek("--model")) not in MODELS

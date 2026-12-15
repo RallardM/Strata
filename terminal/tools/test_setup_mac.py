@@ -504,9 +504,30 @@ class ControlMode(unittest.TestCase):
         self.assertIn("not been measured on a Mac", said)
 
     def test_other_platforms_and_the_terminal_still_use_their_own_setup(self):
-        src = (ROOT / "setup.py").read_text(encoding="utf-8")
-        self.assertIn('if sys.platform == "darwin" and not CONTROL and not _hy4_ask and not _ink_ask and not _ling_ask:', src)   # Ling-3.2-Air has its own Mac path (mac_ling32_setup)
-        self.assertIn('return mac_control_setup(a)', src)
+        routes = [
+            ("linux", False, ["--backend", "sycl"], "sycl_setup"),
+            ("darwin", True, ["--family", "qwen"], "mac_control_setup"),
+            ("darwin", False, ["--family", "qwen"], "mac_setup"),
+            ("darwin", False, ["--family", "hy4-flash"], "mac_hy4_setup"),
+            ("darwin", False, ["--family", "inkling-2-mini"], "mac_inkling_setup"),
+            ("darwin", False, ["--family", "ling-3.2-air"], "mac_ling32_setup"),
+            ("darwin", False, ["--family", "qwen4-35b-a3b"], "mac_qwen4_setup"),
+        ]
+        handlers = {name: mock.Mock(return_value=name) for _, _, _, name in routes}
+        with mock.patch.multiple(setup, **handlers):
+            for platform, control, args, expected in routes:
+                with self.subTest(route=expected), mock.patch.object(setup.sys, "platform", platform), \
+                        mock.patch.object(setup, "CONTROL", control), mock.patch.object(setup.sys, "argv", ["setup.py", *args]):
+                    self.assertEqual(setup.main(), expected)
+
+    def test_mac_terminal_saves_the_source_without_starting_the_installer(self):
+        with mock.patch.object(setup.sys, "platform", "darwin"), mock.patch.object(setup, "CONTROL", False), \
+                mock.patch.object(setup, "mac_setup", side_effect=AssertionError("unexpected installer")), \
+                mock.patch.object(setup, "source_home", return_value=self.home):
+            for args, source in [(["--set-source", "huggingface"], "huggingface"), (["--set-source=auto"], "auto")]:
+                with self.subTest(source=source), mock.patch.object(setup.sys, "argv", ["setup.py", *args]):
+                    self.assertEqual(setup.main(), 0)
+                    self.assertEqual(setup.download_source.saved(self.home), source)
 
 
 class MacAppUnsloth(unittest.TestCase):

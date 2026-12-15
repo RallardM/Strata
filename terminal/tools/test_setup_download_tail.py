@@ -11,6 +11,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -146,25 +147,33 @@ class EndGame(unittest.TestCase):
         self.assertTrue(third)
 
     def test_a_crawling_connection_is_dropped_and_asked_again_while_the_others_run(self):
-        crawler_at = 8 * CHUNK                                                           # the request that starts here crawls on its first try
+        # Keep the four HTTP workers and real file writes. Simulate the pace so a busy runner cannot
+        # age out the other three connections' samples before the slow worker compares them.
+        clock = base.ProbeClock()
+        ready = threading.Barrier(4, timeout=15)
 
-        def faults(path, start, end, nth):
-            if end - start < 1:
-                return None
-            return ("slow", 0.4) if (start == crawler_at and nth == 1) else ("slow", 0.05)        # 16 KiB per 0.4 s against 16 KiB per 0.05 s (a wide gap: Windows waits in 15.6 ms steps)
+        class TimedPieces(setup._Pieces):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, clock=clock, **kwargs)
 
-        t = time.monotonic()
-        with base.Server(delay=0.0, faults=faults) as srv, \
-                base.small_pieces(DL_RUN=8, CRAWL_WINDOW_S=0.3, CRAWL_FRACTION=0.25, CRAWL_MIN_MEDIAN_BPS=1000, HEDGE_MAX_EXTRA=0), tempfile.TemporaryDirectory() as d:
+            def reach(self, i, n):
+                super().reach(i, n)
+                clock.advance(1.0 if i == 8 else 0.125)  # the second run starts eight times slower
+
+            def crawling(self, rd):
+                if not getattr(clock, "compared", False):
+                    clock.compared = True
+                    ready.wait()  # each worker has now recorded its first rate
+                return super().crawling(rd)
+
+        # First runs contain 8, 8, 6 and 4 pieces. Compare after three fast pieces, while all four runs are active.
+        with base.Server(delay=0.0) as srv, mock.patch.object(setup, "_Pieces", TimedPieces), \
+                base.small_pieces(DL_RUN=8, CRAWL_WINDOW_S=0.375, CRAWL_FRACTION=0.25, CRAWL_MIN_MEDIAN_BPS=1000, HEDGE_MAX_EXTRA=0), tempfile.TemporaryDirectory() as d:
             code, out = base.run(srv, d)
             self.assertIsNone(code, out)
             self.assertEqual((Path(d) / base.NAME).read_bytes(), base.DATA)
-            took = time.monotonic() - t
-            starts = [s for s, e in srv.gets if e - s > 1]
-        # alone it needs 8 pieces x 64 KiB at 40 KiB/s = 13 s; dropped after its first window and asked again it is as fast as the rest
-        self.assertLess(took, 8.0, f"{took:.1f}s")
-        self.assertGreaterEqual(starts.count(crawler_at), 1)
-        self.assertTrue(any(s > crawler_at and s < crawler_at + 8 * CHUNK for s in starts), starts)        # asked again from where it had got to, not from the start
+        self.assertEqual(srv.gets.count((8 * CHUNK, 16 * CHUNK - 1)), 1)
+        self.assertEqual(srv.gets.count((9 * CHUNK, 16 * CHUNK - 1)), 1)  # first window, no repeated bytes
 
     def test_nobody_is_cut_when_every_connection_is_equally_slow(self):
         st = setup._Pieces(CHUNK * 8, set(), 4)
