@@ -3,8 +3,10 @@
 switches the features on when the feed delivers a newer engine."""
 from __future__ import annotations
 
+import os
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -17,8 +19,11 @@ NEW = q4.ENGINE_FEATURE_MIN["parallel"]
 NEW_FLAGS = ("--parallel", "--batch", "--slots", "--ram-reserve-mib")
 
 
+@contextmanager
 def on_engine(version):
-    return mock.patch.object(q4, "installed_engine_version", lambda components=None: version)
+    with mock.patch.object(q4, "installed_engine_version", lambda components=None: version), \
+            mock.patch.dict(os.environ, {q4.QWEN4_ON_MAIN_ENV: "0"}):
+        yield
 
 
 class ReleasedEngine(unittest.TestCase):

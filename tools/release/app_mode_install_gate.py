@@ -413,19 +413,26 @@ def stage_own_folders(S) -> None:
     for build in Q.GGUF_BUILDS:
         with tempfile.TemporaryDirectory(prefix="gate-own-") as tmp:
             folder = Path(tmp)
-            (folder / Q.gguf_files(build)["shard1"][0]).write_bytes(b"x")
-            (folder / f"Qwen4-35B-A3B-{build}-00002-of-00002.gguf").write_bytes(b"x")        # Unsloth's folder of that quant: shard 2 under the quant's own name
+            files = Q.gguf_files(build)
+            shard1 = folder / files["shard1"][0]
+            if build in Q.UKIS_BUILDS:
+                shard2 = folder / "ngram" / Path(files["shard2"][0]).name
+                shard2.parent.mkdir()
+            else:
+                shard2 = folder / f"Qwen4-35B-A3B-{build}-00002-of-00002.gguf"
+            shard1.write_bytes(b"x")
+            shard2.write_bytes(b"x")
             a = argparse.Namespace(gguf_dir=str(folder), models_dir=None)
             for role in ("shard1", "shard2"):
                 try:
                     with mock.patch.multiple(S, **quiet), contextlib.redirect_stdout(io.StringIO()):
                         S.qwen4_gguf_fetch(a, role, folder, True, build)
                 except SystemExit:
-                    line("own-folders", False, f"{build}: setup stops on the person's own Unsloth folder (its {role} is there under Unsloth's own name)")
+                    line("own-folders", False, f"{build}: setup cannot find {role} in the person's own folder")
                 except Exception as e:  # noqa: BLE001
                     line("own-folders", False, f"{build} {role}: {type(e).__name__}: {str(e)[:120]}")
     if not stage_failed("own-folders"):
-        line("own-folders", True, "own Unsloth folders of every Qwen4 quant are accepted")
+        line("own-folders", True, "own folders of every Qwen4 GGUF build are accepted")
 
 
 # ------------------------------------------------------------------------------------------------ stage: install tests under the guard

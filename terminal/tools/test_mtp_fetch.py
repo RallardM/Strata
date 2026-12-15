@@ -204,6 +204,25 @@ class Ranges(FetchCase):
         self.assertEqual({r["name"]: r["sha256"] for r in manifest}, HASHES)
         self.assertEqual(M.verify(str(self.out)), [])
 
+    def test_fetch_joins_its_watchdog_after_success_and_failure(self):
+        watchdogs = []
+        watchdog_class = M.Watchdog
+
+        def watchdog(*args):
+            thread = watchdog_class(*args)
+            watchdogs.append(thread)
+            self.addCleanup(thread.stop.set)
+            return thread
+
+        with mock.patch.object(M, "Watchdog", side_effect=watchdog):
+            self.fetch(Mirror())
+            with mock.patch.object(M, "pins", side_effect=ValueError("invalid pins")):
+                with self.assertRaisesRegex(ValueError, "invalid pins"):
+                    self.fetch(Mirror())
+
+        self.assertEqual(len(watchdogs), 2)
+        self.assertFalse(any(thread.is_alive() for thread in watchdogs))
+
     def test_ranges_are_read_in_parallel_and_come_back_in_order(self):
         data = bytes(range(256)) * 40
         seen = []

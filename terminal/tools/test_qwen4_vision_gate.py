@@ -3,8 +3,10 @@ The released engines (0.1.74 and older) exit 2 on `--vision`: they get no flag, 
 an engine >= 0.1.75.  The GGUF build (UD) and a Mac tier (Metal converter) are not affected."""
 from __future__ import annotations
 
+import os
 import sys
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -16,8 +18,11 @@ RELEASED = ("0.1.74", "0.1.74.1", "0.1.73", None)
 NEW = q4.ENGINE_FEATURE_MIN["vision"]
 
 
+@contextmanager
 def on_engine(version):
-    return mock.patch.object(q4, "installed_engine_version", lambda components=None: version)
+    with mock.patch.object(q4, "installed_engine_version", lambda components=None: version), \
+            mock.patch.dict(os.environ, {q4.QWEN4_ON_MAIN_ENV: "0"}):
+        yield
 
 
 class VisionGate(unittest.TestCase):

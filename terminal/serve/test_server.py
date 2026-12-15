@@ -5892,6 +5892,18 @@ class AmdTelemetry(unittest.TestCase):
     """#301: the AMD backend's readings from a fake amdgpu sysfs tree: KFD node -> render node, as setup numbers the
     cards (the CPU node skipped), and free_vram_mib on HIP."""
 
+    @contextlib.contextmanager
+    def sampler(self):
+        from serve import telemetry
+
+        sampler = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True)
+        try:
+            yield sampler
+        finally:
+            sampler.close()
+            sampler._thread.join(timeout=5)
+            self.assertFalse(sampler._thread.is_alive(), "sampler still using the temporary sysfs tree")
+
     def tree(self, d):
         nodes = Path(d) / "class/kfd/kfd/topology/nodes"
         for n, props in ((0, "cpu_cores_count 16\nsimd_count 0\ngfx_target_version 0\ndrm_render_minor 0\n"),
@@ -5964,11 +5976,11 @@ class AmdTelemetry(unittest.TestCase):
                 self.assertEqual((r["util"], r["temp"], r["power"]), (99, 64.0, 120.0))     # power1_input
                 self.assertEqual(telemetry.free_vram_mib(0, amd=True), 30 << 10)
                 self.assertIsNone(telemetry.free_vram_mib(5, amd=True))
-                t = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True)
-                s = t.sample()
-                self.assertEqual(t.static["gpu_name"], "AMD Radeon AI PRO R9700 + AMD Radeon AI PRO R9700")
-                self.assertEqual((s["gpu_mem_used"], s["gpu_util"], s["gpu_temp"], s["gpu_power"]),
-                                 (8 << 30, 68.0, 64.0, 205.0))
+                with self.sampler() as t:
+                    s = t.sample()
+                    self.assertEqual(t.static["gpu_name"], "AMD Radeon AI PRO R9700 + AMD Radeon AI PRO R9700")
+                    self.assertEqual((s["gpu_mem_used"], s["gpu_util"], s["gpu_temp"], s["gpu_power"]),
+                                     (8 << 30, 68.0, 64.0, 205.0))
         with tempfile.TemporaryDirectory() as d:                    # no amdgpu: nothing, and nothing breaks
             with mock.patch.object(telemetry, "SYSFS", d):
                 self.assertFalse(telemetry.gpu_reader(0, amd=True).ok())
@@ -5984,8 +5996,8 @@ class AmdTelemetry(unittest.TestCase):
                 dev = Path(d) / "class/drm" / minor / "device"
                 (dev / "current_link_speed").write_text("16.0 GT/s PCIe\n")      # both cards at Gen4
                 (dev / "current_link_width").write_text(width + "\n")
-            with mock.patch.object(telemetry, "SYSFS", d):
-                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+            with mock.patch.object(telemetry, "SYSFS", d), self.sampler() as t:
+                s = t.sample()
                 self.assertEqual([(c["pcie_gen"], c["pcie_width"]) for c in s["gpus"]], [(4, 8), (4, 4)])
                 self.assertEqual((s["gpu_pcie_gen"], s["gpu_pcie_width"]), (4, 8))   # card 0's, as before
                 self.assertEqual(s["gpu_pcie_bottleneck"], {"card": 1, "gen": 4, "gen_max": 4, "width": 4, "width_max": None})
@@ -6000,8 +6012,8 @@ class AmdTelemetry(unittest.TestCase):
                 dev = Path(d) / "class/drm" / minor / "device"
                 (dev / "current_link_speed").write_text(speed + "\n")
                 (dev / "current_link_width").write_text(width + "\n")
-            with mock.patch.object(telemetry, "SYSFS", d):
-                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+            with mock.patch.object(telemetry, "SYSFS", d), self.sampler() as t:
+                s = t.sample()
                 self.assertEqual([(c["pcie_gen"], c["pcie_width"]) for c in s["gpus"]], [(3, 16), (5, 4)])
                 b = s["gpu_pcie_bottleneck"]
                 self.assertEqual((b["card"], b["gen"], b["width"]), (1, 5, 4))
@@ -6021,8 +6033,8 @@ class AmdTelemetry(unittest.TestCase):
             dev = Path(d) / "class/drm/renderD128/device"
             (dev / "current_link_speed").write_text("8.0 GT/s PCIe\n")
             (dev / "current_link_width").write_text("16\n")
-            with mock.patch.object(telemetry, "SYSFS", d):
-                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+            with mock.patch.object(telemetry, "SYSFS", d), self.sampler() as t:
+                s = t.sample()
                 self.assertEqual([(c["pcie_gen"], c["pcie_width"]) for c in s["gpus"]], [(None, None), (3, 16)])
                 self.assertEqual((s["gpu_pcie_gen"], s["gpu_pcie_width"]), (None, None))
                 self.assertEqual(s["gpu_pcie_bottleneck"], {"card": 1, "gen": 3, "gen_max": 3, "width": 16, "width_max": None})
@@ -6040,8 +6052,8 @@ class AmdTelemetry(unittest.TestCase):
                 (dev / "current_link_speed").write_text("16.0 GT/s PCIe\n")
                 (dev / "current_link_width").write_text(cur + "\n")
                 (dev / "max_link_width").write_text(cap + "\n")
-            with mock.patch.object(telemetry, "SYSFS", d):
-                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+            with mock.patch.object(telemetry, "SYSFS", d), self.sampler() as t:
+                s = t.sample()
                 self.assertEqual([(c["pcie_width"], c["pcie_width_max"]) for c in s["gpus"]], [(8, 8), (4, 16)])
                 self.assertEqual((s["gpu_pcie_width"], s["gpu_pcie_width_max"]), (8, 8))      # card 0's, as before
                 self.assertEqual((s["gpu_pcie_bottleneck"]["card"], s["gpu_pcie_bottleneck"]["width"],
@@ -6060,8 +6072,8 @@ class AmdTelemetry(unittest.TestCase):
                 dev = Path(d) / f"class/drm/renderD{minor}/device"
                 (dev / "current_link_speed").write_text(speed + "\n")
                 (dev / "current_link_width").write_text(width + "\n")
-            with mock.patch.object(telemetry, "SYSFS", d):
-                s = telemetry.Telemetry(gpu_index=0, gpu_indices=[0, 1], amd=True).sample()
+            with mock.patch.object(telemetry, "SYSFS", d), self.sampler() as t:
+                s = t.sample()
             self.assertEqual([(g["index"], g["pcie_gen"], g["pcie_gen_max"], g["pcie_width"]) for g in s["gpus"]],
                              [(0, 4, 4, 16), (1, 3, 3, 8)])
             self.assertEqual((s["gpu_pcie_gen"], s["gpu_pcie_gen_max"], s["gpu_pcie_width"]), (4, 4, 16))   # card 0's
