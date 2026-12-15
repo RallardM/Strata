@@ -338,6 +338,8 @@ export function createVisualBrowserManager({
   findBrowserImpl = findBrowser,
   searcher = createDuckDuckGoSearch(),
   animationDelayMs = 560,
+  devToolsTimeoutMs = 15_000,
+  firstNavigateTimeoutMs = FIRST_NAVIGATE_TIMEOUT_MS,
   maxSessions = MAX_SESSIONS,
   screencastIdleMs = SCREENCAST_IDLE_MS,
   sweepOnInit = true,
@@ -446,7 +448,7 @@ export function createVisualBrowserManager({
     const browserWsUrl = await new Promise((resolvePromise, rejectPromise) => {
       let stderr = '', settled = false;
       const finish = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); clearInterval(poll); proc.stderr.off('data', onData); fn(value); };
-      const timer = setTimeout(() => finish(rejectPromise, new Error(`${found.name} did not open its DevTools port in time.`)), 15_000);
+      const timer = setTimeout(() => finish(rejectPromise, new Error(`${found.name} did not open its DevTools port in time.`)), devToolsTimeoutMs);
       const onData = chunk => {
         stderr += chunk.toString('utf8');
         const m = stderr.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\r\n]+)/i);
@@ -638,7 +640,7 @@ export function createVisualBrowserManager({
   async function navigate(sess, url) {
     const first = !sess.navigated;
     try {
-      await sess.cdp.send('Page.navigate', { url }, first ? FIRST_NAVIGATE_TIMEOUT_MS : 20_000);
+      await sess.cdp.send('Page.navigate', { url }, first ? firstNavigateTimeoutMs : 20_000);
       sess.navigated = true;
     } catch (err) {
       const said = String(sess.browserLog || '').split(/\r?\n/).map(x => x.trim()).filter(x => x && !/DevTools listening/i.test(x)).slice(-4).join(' | ').slice(-400);

@@ -95,6 +95,10 @@ test('headless CDP visual browser opens staged HTML, snapshots @eN refs, glides 
     hostPort: () => port,
     publish: ev => events.push(ev),
     animationDelayMs: 10,
+    // Cold CI images start Chrome and its first renderer alongside the rest of the host suite.
+    // Leave time for the snapshot and click within tools/check's 180 s test deadline.
+    devToolsTimeoutMs: 45_000,
+    firstNavigateTimeoutMs: 105_000,
   });
 
   try {
