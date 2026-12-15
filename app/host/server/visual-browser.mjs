@@ -339,7 +339,7 @@ export function createVisualBrowserManager({
   searcher = createDuckDuckGoSearch(),
   animationDelayMs = 560,
   devToolsTimeoutMs = 15_000,
-  firstNavigateTimeoutMs = FIRST_NAVIGATE_TIMEOUT_MS,
+  useMockKeychain = false,
   maxSessions = MAX_SESSIONS,
   screencastIdleMs = SCREENCAST_IDLE_MS,
   sweepOnInit = true,
@@ -430,6 +430,7 @@ export function createVisualBrowserManager({
       `--window-size=${sess.viewport.width},${sess.viewport.height}`,
       '--no-first-run',
       '--no-default-browser-check',
+      ...(process.platform === 'darwin' && useMockKeychain ? ['--use-mock-keychain'] : []),
       '--disable-background-networking',
       '--disable-sync',
       '--disable-extensions',
@@ -640,7 +641,7 @@ export function createVisualBrowserManager({
   async function navigate(sess, url) {
     const first = !sess.navigated;
     try {
-      await sess.cdp.send('Page.navigate', { url }, first ? firstNavigateTimeoutMs : 20_000);
+      await sess.cdp.send('Page.navigate', { url }, first ? FIRST_NAVIGATE_TIMEOUT_MS : 20_000);
       sess.navigated = true;
     } catch (err) {
       const said = String(sess.browserLog || '').split(/\r?\n/).map(x => x.trim()).filter(x => x && !/DevTools listening/i.test(x)).slice(-4).join(' | ').slice(-400);

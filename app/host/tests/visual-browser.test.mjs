@@ -95,10 +95,10 @@ test('headless CDP visual browser opens staged HTML, snapshots @eN refs, glides 
     hostPort: () => port,
     publish: ev => events.push(ev),
     animationDelayMs: 10,
-    // Cold CI images start Chrome and its first renderer alongside the rest of the host suite.
-    // Leave time for the snapshot and click within tools/check's 180 s test deadline.
+    // Cold CI images start Chrome alongside the rest of the host suite.
     devToolsTimeoutMs: 45_000,
-    firstNavigateTimeoutMs: 105_000,
+    // A macOS keychain prompt blocks headless navigation. This test uses only a fresh profile and local HTML.
+    useMockKeychain: true,
   });
 
   try {
