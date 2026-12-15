@@ -63,6 +63,7 @@ def tok_files(root: Path) -> dict:
     return out
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})
 class Programs(unittest.TestCase):
     def test_the_program_table_by_source_and_backend(self):
         for b in F.BUILDS:
@@ -85,7 +86,8 @@ class Programs(unittest.TestCase):
         self.assertTrue(F.mtp_ready("Compact", "cuda"))                                   # the standalone host takes `--mtp <MTP.strata> --spec 2` too (Q4-CORE #53/#56)
         self.assertTrue(F.mtp_ready("Compact"))
         self.assertTrue(F.mtp_ready(F.GGUF_BUILD, "cuda"))
-        self.assertFalse(F.vision_ready("Compact"))                                       # the standalone host reads no pictures yet
+        with mock.patch.object(F, "installed_engine_version", return_value="0.1.74"):
+            self.assertFalse(F.vision_ready("Compact"))                                   # the old standalone host reads no pictures
         self.assertTrue(F.vision_ready("Compact", "metal"))                               # a Mac tier: Vision.strata converted to the mmproj
         self.assertTrue(F.vision_ready(F.GGUF_BUILD))
         self.assertTrue(F.loop_ready("Compact", "metal"))                                 # Loop on a Mac tier: `strata` with --loop-adapter / --loop-passes / --loop-coda (INT #54); MTP stays on
@@ -545,8 +547,12 @@ class Serve(unittest.TestCase):
 
     def test_a_mac_tier_is_not_the_standalone_host(self):
         self.assertFalse(K.is_strata_build(self.CFG))
-        self.assertTrue(K.is_strata_build({**self.CFG, "backend": "cuda"}))
-        self.assertTrue(K.is_strata_build({k: v for k, v in self.CFG.items() if k != "backend"}))
+        standalone = {**self.CFG, "exe": "component:strata-q4-lite/strata-q4-lite",
+                      "backend": "cuda", "args": ["--model", "/d/Compact.strata"]}
+        with mock.patch.dict(os.environ):
+            os.environ.pop(F.QWEN4_ON_MAIN_ENV, None)
+            self.assertTrue(K.is_strata_build(standalone))
+            self.assertTrue(K.is_strata_build({k: v for k, v in standalone.items() if k != "backend"}))
         self.assertTrue(K.engine_serves(self.CFG, None))
         self.assertIsNone(K.serve_blocked(self.CFG, None))
 
@@ -615,6 +621,7 @@ class Adopt(unittest.TestCase):
             self.assertTrue(any("setup makes" in p for p in problems), problems)
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})
 class Catalog(unittest.TestCase):
     def test_a_mac_tier_needs_no_second_program(self):
         self.assertEqual(M.Strata.qwen4_program_row("Compact", "metal"), {})
