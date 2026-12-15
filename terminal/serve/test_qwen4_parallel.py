@@ -5,6 +5,7 @@ the fit numbers, the serve gate (not ready: nothing in the argv; ready: `--paral
 """
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -27,6 +28,7 @@ def ready(on: bool):
     return mock.patch.dict(F.STRATA_BUILD_FLAG_READY, {"parallel": on})
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})  # These slot counts are for the standalone host, independent of this PC's VRAM.
 class Tables(unittest.TestCase):
     def test_choices_max_and_the_ready_flag(self):
         self.assertEqual(F.PARALLEL_CHOICES, (1, 2, 4, 8, 16, 32, 64))
@@ -226,6 +228,7 @@ class MockEngine(unittest.TestCase):
         self.assertNotIn("batch_slots", self.info("--parallel", "4", "--loop-adapter", "C:/m/L"))           # Loop on: one slot
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})
 class CatalogRow(unittest.TestCase):
     @mock.patch.dict(F.STRATA_BUILD_FLAG_READY, {"parallel": True})                 # an engine that takes the flag (the released ones do not)
     def test_the_row_fields(self):

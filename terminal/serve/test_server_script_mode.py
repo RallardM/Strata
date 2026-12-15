@@ -41,7 +41,14 @@ class ScriptMode(unittest.TestCase):
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         with tempfile.TemporaryDirectory() as d:
-            p = subprocess.Popen([sys.executable, str(SERVER), "--engine", "mock", "--host", "127.0.0.1", "--port", str(port)], cwd=d, env=clean_env(),
+            cmd = [sys.executable, str(SERVER), "--engine", "mock", "--host", "127.0.0.1", "--port", str(port)]
+            env = clean_env()
+            if os.name == "nt":
+                # Terminating a Windows venv launcher can leave its child holding the temporary working directory.
+                # The runtime's owner pipe lets the server itself exit before we remove that directory.
+                cmd.extend(["--owner-fd", "0"])
+                env["STRATA_OWNER_ATTEST_KEY"] = os.urandom(32).hex()
+            p = subprocess.Popen(cmd, cwd=d, env=env, stdin=subprocess.PIPE if os.name == "nt" else None,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             try:
                 status = None
@@ -58,7 +65,10 @@ class ScriptMode(unittest.TestCase):
                         time.sleep(0.3)
                 self.assertEqual(status, 200)
             finally:
-                p.terminate()
+                if p.stdin is not None:
+                    p.stdin.close()
+                else:
+                    p.terminate()
                 try:
                     p.wait(timeout=15)
                 except subprocess.TimeoutExpired:

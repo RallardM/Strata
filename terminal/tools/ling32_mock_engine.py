@@ -98,7 +98,7 @@ def main(argv=None) -> int:
     if "--script" in opts:
         data = json.loads(open(opts["--script"], encoding="utf-8").read())
         scripts = data if data and isinstance(data[0], list) else [data]
-    record = open(opts["--record"], "a", encoding="utf-8") if "--record" in opts else None
+    record_path = opts.get("--record")
     base = os.path.basename(str(opts.get("--model") or opts.get("--native") or "mock.strata"))
     caps = caps_of(os.environ)
     # `--spec mtp` needs `--mtp FILE` (the engine refuses a missing sidecar at load, as the real one does) and the engine's `mtp=1` capability
@@ -146,9 +146,9 @@ def main(argv=None) -> int:
             say(f"ERR expected: GEN <max_new> [key=value ...] <ids>, got {line.split(' ', 1)[0].strip()}")
             continue
         stop.clear()
-        if record:
-            record.write(line)
-            record.flush()
+        if record_path:  # Release the log before the test server exits, even if the worker has yet to see EOF.
+            with open(record_path, "a", encoding="utf-8") as record:
+                record.write(line)
         parts = line.split()
         try:
             max_new = int(parts[1])

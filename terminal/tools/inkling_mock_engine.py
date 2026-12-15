@@ -78,7 +78,7 @@ def main(argv=None) -> int:
     if "--script" in opts:
         data = json.loads(open(opts["--script"], encoding="utf-8").read())
         scripts = data if data and isinstance(data[0], list) else [data]
-    record = open(opts["--record"], "a", encoding="utf-8") if "--record" in opts else None
+    record_path = opts.get("--record")
     caps = caps_of(os.environ)
     # --cache-model: the real engine's reuse rules (ink_serve.h prepare_req), per slot: the tokens resident in the slot (`cached`:
     # the prompt and what it fed but the last token) and the prompt-end checkpoint (`ckpt`: the prompt but its last token).  A request
@@ -177,10 +177,11 @@ def main(argv=None) -> int:
             except (ValueError, IndexError):
                 pass
             continue
-        if line.startswith("BGEN "):
-            if record:
+        # The test server can exit before this worker sees EOF. Release the Windows file handle before replying.
+        if record_path and line.startswith(("BGEN ", "GEN ")):
+            with open(record_path, "a", encoding="utf-8") as record:
                 record.write(raw)
-                record.flush()
+        if line.startswith("BGEN "):
             parts = line.split()
             try:
                 slot = int(parts[1])
@@ -203,9 +204,6 @@ def main(argv=None) -> int:
             threading.Thread(target=run_bgen, args=(slot, max_new, ids, images, ev), daemon=True).start()
             continue
         if line.startswith("GEN "):
-            if record:
-                record.write(raw)
-                record.flush()
             single_stop.clear()
             parts = line.split()
             try:

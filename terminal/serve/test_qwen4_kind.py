@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import unittest
@@ -289,6 +290,7 @@ class Others(unittest.TestCase):
         self.assertEqual(args[:4], ["--gguf", "x.gguf", "--vision", "v.gguf"])
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})  # Test the standalone host even on a PC that would move this tier to main.
 class LoopComing(unittest.TestCase):
     """A config from an earlier setup with the Loop key or flags starts without them where qwen4_family.LOOP_READY is False for its build and backend, with one log line."""
 
@@ -322,6 +324,7 @@ class LoopComing(unittest.TestCase):
                         self.assertNotIn(flag, args)
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})
 class StrataFlagsComing(unittest.TestCase):
     """A .strata build while the engine takes no --mtp, --vision or --loop: serve never passes them (the engine exits 2 on an unknown flag), with one line each."""
 
@@ -368,6 +371,7 @@ class EffortStaysAtTheTop(unittest.TestCase):
             server.effort_end_args({"arch": "qwen4exp_q4_lite", "effort_position": "sideways"}, "C:/x/strata", None)
 
 
+@mock.patch.dict(os.environ, {F.QWEN4_ON_MAIN_ENV: "0"})
 class StrataServe(unittest.TestCase):
     """The standalone strata-q4-lite (the .strata builds): only the flags it takes, its own GEN keys, no logprobs; the GGUF build and every other family are untouched."""
 
