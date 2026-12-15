@@ -178,6 +178,7 @@ class TheToolingWritesMinRuntime(unittest.TestCase):
         import json
         import feed_tool
         from tests.terminal import update_fixture as fx
+        fx.cuda_pc(self)  # Linux x86_64 host and libraries. The package below explicitly selects SYCL.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             key = fx.make_key()

@@ -479,7 +479,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(DS.probe_sites(self.S[:1], "auto"), [])                 # one host: nothing to choose
 
     def test_a_probe_times_the_pace_after_a_warm_up(self):
-        import time
+        clock = base.ProbeClock()
 
         class Slow:
             status = 206
@@ -497,11 +497,11 @@ class Rules(unittest.TestCase):
                 self.n += 1
                 if self.n > 40:
                     return b""
-                time.sleep(0.1 if self.n <= 8 else 0.01)                 # slow start: eight slow blocks (2 MiB), then 26 MB/s
+                clock.advance(0.1 if self.n <= 8 else 0.01)              # slow start: eight slow blocks (2 MiB), then 26 MB/s
                 return b"x" * (256 << 10)
 
-        warmed = DS.measure("http://h/x", None, lambda req, timeout=None: Slow(), conns=1, per=10 << 20, cap=8.0, warm=2 << 20)
-        cold = DS.measure("http://h/x", None, lambda req, timeout=None: Slow(), conns=1, per=10 << 20, cap=8.0, warm=0)
+        warmed = DS.measure("http://h/x", None, lambda req, timeout=None: Slow(), conns=1, per=10 << 20, cap=8.0, warm=2 << 20, clock=clock)
+        cold = DS.measure("http://h/x", None, lambda req, timeout=None: Slow(), conns=1, per=10 << 20, cap=8.0, warm=0, clock=clock)
         self.assertGreater(warmed, 20 * MB)                                # the slow start is not counted against the host ...
         self.assertLess(cold, 15 * MB)                                     # ... as it was when the first block was the only thing left out
 

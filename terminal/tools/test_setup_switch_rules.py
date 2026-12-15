@@ -46,6 +46,7 @@ def ud_go(folder, run, said=None, warned=None, room=True, busy=False):
         return setup.qwen4_gguf_mtp_rt(folder, UD)
 
 
+@D.pc_drafter
 class Rule1_NoLeftovers(unittest.TestCase):
     def test_unsloth_runtime_the_old_folder_is_replaced_and_the_work_folder_and_temp_files_are_gone(self):
         with tempfile.TemporaryDirectory() as d:
@@ -154,6 +155,7 @@ class Rule2_RoomFirst(unittest.TestCase):
             t.doCleanups()
 
 
+@D.pc_drafter
 class Rule3_FailuresKeepTheModelWorking(unittest.TestCase):
     """(offline, a source that is too slow or crashes, a failing pack step and a runtime that was not written are in test_setup_drafter_refresh.UnslothDrafter;
     a failed or wrong sidecar download in test_setup_sidecar_refresh.Refresh; a GSQ file without a connection in GsqDrafter.test_without_a_connection...)"""
@@ -242,6 +244,7 @@ class Rule3_FailuresKeepTheModelWorking(unittest.TestCase):
             t.doCleanups()
 
 
+@D.pc_drafter
 class Rule4_ItIsVisible(unittest.TestCase):
     def test_every_family_says_one_plain_line_and_a_done_line(self):
         with tempfile.TemporaryDirectory() as d:
@@ -305,6 +308,7 @@ class Rule4_ItIsVisible(unittest.TestCase):
         self.assertTrue(prog.get("download") or prog.get("label"), prog)
 
 
+@D.pc_drafter
 class Rule5_OnlyWhatIsOurs(unittest.TestCase):
     def test_drafting_off_fetches_nothing_for_every_family(self):
         with tempfile.TemporaryDirectory() as d:
@@ -375,6 +379,7 @@ class Rule5_OnlyWhatIsOurs(unittest.TestCase):
                     self.assertFalse(DS.refresh_needed(tier))
 
 
+@D.pc_drafter
 class Rule6_NeverUnderARunningEngine(unittest.TestCase):
     def test_unsloth_runtime_waits_for_the_next_start(self):
         with tempfile.TemporaryDirectory() as d:

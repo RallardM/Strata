@@ -151,7 +151,7 @@ class Measure(unittest.TestCase):
         self.assertEqual(DS.choose(r_slow, r_fast)[0], "modelscope")                        # (the fast one stands in for ModelScope here)
 
     def test_the_wait_for_the_first_byte_is_latency_not_speed(self):
-        import time
+        clock = base.ProbeClock()
 
         class Answer:
             status = 206
@@ -160,7 +160,7 @@ class Measure(unittest.TestCase):
                 self.ttfb, self.blocks = ttfb, list(blocks)
 
             def __enter__(self):
-                time.sleep(self.ttfb)                          # a TLS handshake / a cold range: the host answers late, then fast
+                clock.advance(self.ttfb)                       # a TLS handshake / a cold range: the host answers late, then fast
                 return self
 
             def __exit__(self, *e):
@@ -169,14 +169,14 @@ class Measure(unittest.TestCase):
             def read(self, n):
                 if not self.blocks:
                     return b""
-                time.sleep(0.02)                               # 128 KiB per 20 ms = 6.5 MB/s a connection
+                clock.advance(0.02)                            # 128 KiB per 20 ms = 6.5 MB/s a connection
                 return self.blocks.pop(0)
 
         def opener_with(ttfb):
             return lambda req, timeout=None: Answer(ttfb, [b"x" * (128 << 10)] * 12)
 
-        fast_start = DS.measure("http://h/x", None, opener_with(0.05), conns=4, per=1_572_864, cap=5.0)
-        late_start = DS.measure("http://h/x", None, opener_with(1.5), conns=4, per=1_572_864, cap=5.0)
+        fast_start = DS.measure("http://h/x", None, opener_with(0.05), conns=4, per=1_572_864, cap=5.0, clock=clock)
+        late_start = DS.measure("http://h/x", None, opener_with(1.5), conns=4, per=1_572_864, cap=5.0, clock=clock)
         self.assertGreater(fast_start, 15 * MB)                                              # 4 x 6.5 MB/s once going
         self.assertGreater(late_start, 15 * MB)                                              # the same pace although every answer came 1.5 s late
         self.assertLess(abs(late_start - fast_start) / fast_start, 0.5)

@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(HERE.parent))
 import setup  # noqa: E402
+from test_setup_drafter_refresh import pc_drafter  # noqa: E402
 from strata_control import drafter_source as DS  # noqa: E402
 from strata_control import qwen4_family as F  # noqa: E402
 
@@ -36,6 +37,7 @@ class Pins(unittest.TestCase):
         self.assertEqual(F.urls_for(NAME, {"base": "x", "files": {NAME: "https://elsewhere/m.strata"}}), ["https://elsewhere/m.strata"])      # a source's own listing wins
 
 
+@pc_drafter
 class State(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.dict(F.FILES, {NAME: (64, F.FILES[NAME][1])})                  # a 64-byte stand-in for the 375 MB file
@@ -80,6 +82,7 @@ class State(unittest.TestCase):
             self.assertFalse(DS.refresh_needed(cfg))
 
 
+@pc_drafter
 class Refresh(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()

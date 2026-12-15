@@ -29,6 +29,11 @@ HF = "https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/%s/" % F.HF_REVISION
 MS = "https://www.modelscope.cn/models/Qwen/Qwen4-35B-A3B/resolve/master/"
 
 
+def pc_drafter(case):
+    """Exercise the PC update rules even on Metal hosts, without changing the interpreter's platform."""
+    return mock.patch.object(DS, "sys", types.SimpleNamespace(platform="linux"))(case)
+
+
 class R:
     def __init__(self, code=0):
         self.returncode = code
@@ -165,6 +170,7 @@ class Shard:
     NAME = F.GGUF_QUANTS[GSQ]["shard1"][0]
 
 
+@pc_drafter
 class GsqDrafter(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
@@ -288,6 +294,7 @@ class GsqDrafter(unittest.TestCase):
         self.assertEqual(self.tools, ["qwen4_mtp_rt.py", "qwen4_mtp_rt.py"])
 
 
+@pc_drafter
 class Launcher(unittest.TestCase):
     """strata launch: an installed model whose draft layer is old gets `setup.py --refresh-draft-layer` before the start; any trouble there never stops the launch."""
 

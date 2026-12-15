@@ -34,6 +34,18 @@ BIG = (bytes((i * 11 + (i >> 9)) & 0xFF for i in range(1 << 16)) * 170)[:(10 << 
 NAME = "t.gguf"
 
 
+class ProbeClock(threading.local):
+    """Each range worker advances its own simulated transfer time, independent of the OS scheduler."""
+
+    elapsed = 0.0
+
+    def advance(self, seconds):
+        self.elapsed += seconds
+
+    def __call__(self):
+        return self.elapsed
+
+
 class Server:
     """A threaded HTTP server for one file.  `faults(path, start, end, nth)` may answer a request with an error."""
 
