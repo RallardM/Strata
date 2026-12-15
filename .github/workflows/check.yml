@@ -6,7 +6,7 @@ name: Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/fork-checks-verification]
     paths:
       - .github/workflows/check.yml
       - tools/check
